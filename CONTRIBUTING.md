@@ -25,7 +25,7 @@ By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 | Path | What it is |
 |---|---|
-| `src/baatsun.py` | The daemon: reads the keyboard (evdev), records (PipeWire), transcribes locally with faster-whisper, and serves the app over a Unix socket |
+| `src/baatsun.py` | The daemon: reads the keyboard (evdev), records (PipeWire), transcribes locally with TinyASR, and serves the app over a Unix socket |
 | `src/baatsun_stt.py` | Cloud transcription (ElevenLabs Scribe), standard library only |
 | `src/baatsun_cleanup.py` | The optional OpenAI proofreading pass |
 | `src/baatsun_context.py` | Works out what kind of window has focus |

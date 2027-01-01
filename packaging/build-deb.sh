@@ -41,6 +41,7 @@ mkdir -p "$STAGING/usr/share/doc/baatsun"
 mkdir -p "$STAGING/usr/share/gnome-shell/extensions"
 
 cp "$REPO_ROOT"/src/*.py "$STAGING/opt/baatsun/src/"
+"$SCRIPT_DIR/build-tinyasr.sh" "$STAGING/opt/baatsun/tinyasr"
 
 # postinst builds the venv from this rather than from an unpinned package list,
 # so it has to ship inside the package.

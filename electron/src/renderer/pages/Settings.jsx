@@ -22,13 +22,10 @@ import {
 // Changing any of these means the daemon has to come back up: they are read
 // once at startup, and stt_backend in particular decides whether the local
 // model is loaded into memory at all. Everything else is re-read per dictation.
-// compute_type and hinglish both decide which model is loaded.
 const RESTART_KEYS = [
   'hotkey',
   'activation',
-  'model_override',
   'stt_backend',
-  'compute_type',
   'hinglish',
   'spoken_language',
 ]
@@ -36,8 +33,8 @@ const RESTART_KEYS = [
 // "I speak" covers two stored settings: hinglish (English with Hindi/Urdu
 // words, typed in English) and spoken_language (the language decoded).
 const SPEAK_OPTIONS = [
-  { value: 'en', label: 'English', hint: 'English-only model, the fastest' },
-  { value: 'hinglish', label: 'English + Hinglish', hint: 'Hears Hindi and Urdu words; the output stays English' },
+  { value: 'en', label: 'English', hint: 'English speech' },
+  { value: 'hinglish', label: 'English + Hinglish', hint: 'Mixed Hindi and English' },
   { value: 'hi', label: 'Hindi', hint: 'Multilingual model' },
   { value: 'ur', label: 'Urdu', hint: 'Multilingual model' },
   { value: 'auto', label: 'Detect each time', hint: 'Multilingual model; a little slower' },
@@ -49,7 +46,6 @@ const OUTPUT_LABELS = {
   hi: { label: 'Hindi (Devanagari)' },
   ur: { label: 'Urdu' },
 }
-const multilingual = (c) => c.hinglish || (c.spoken_language || 'en') !== 'en'
 
 // Each choice is { label, hint?, keys? }. The label is what the closed control
 // shows, so it stays short; the hint explains the choice in the open list.
@@ -65,8 +61,8 @@ const ACTIVATION_LABELS = {
   hybrid: { label: 'Tap or hold', hint: 'A quick tap toggles; holding works like hold to talk' },
 }
 const BACKEND_LABELS = {
-  local: { label: 'This machine', hint: 'Offline. Your audio never leaves the computer' },
-  elevenlabs: { label: 'ElevenLabs Scribe v2', hint: 'Cloud. More accurate, but sends your audio' },
+  local: { label: 'TinyASR on this machine', hint: 'Offline. Your audio never leaves the computer' },
+  elevenlabs: { label: 'ElevenLabs Scribe v2', hint: 'Cloud. Sends your audio to ElevenLabs' },
 }
 const SCOPE_LABELS = {
   prose: { label: 'Prose windows only', hint: 'Terminals and code editors stay verbatim' },
@@ -323,8 +319,6 @@ const DESCRIBE = [
   ['output_language', 'Type in', (v) => labelOf(OUTPUT_LABELS, v || '')],
   ['beam_size', 'Accuracy', (v) => labelOf(BEAM_LABELS, v)],
   ['insert_method', 'Insert text by', (v) => labelOf(INSERT_LABELS, v)],
-  ['model_override', 'Local model', (v, ctx) => v || `${ctx.recommended} (recommended)`],
-  ['compute_type', 'Compute type', String],
   ['cleanup_enabled', 'Clean up transcripts', onOff],
   ['cleanup_scope', 'Apply to', (v) => labelOf(SCOPE_LABELS, v)],
   ['cleanup_strength', 'Correction level', (v) => labelOf(STRENGTH_LABELS, v)],
@@ -333,11 +327,11 @@ const DESCRIBE = [
   ['line_breaks', 'Break long text into paragraphs', onOff],
 ]
 
-function describeChanges(initial, cfg, keys, ctx) {
+function describeChanges(initial, cfg, keys) {
   const rows = DESCRIBE.filter(([k]) => initial[k] !== cfg[k]).map(([k, label, say]) => ({
     label,
-    from: say(initial[k], ctx),
-    to: say(cfg[k], ctx),
+    from: say(initial[k]),
+    to: say(cfg[k]),
   }))
   for (const [value, label] of [
     [keys.openai, 'OpenAI API key'],
@@ -501,8 +495,6 @@ export default function Settings({ setGuard, updater }) {
   const [initial, setInitial] = useState(null)
   const [cfg, setCfg] = useState(null)
   const [choices, setChoices] = useState({})
-  const [defaultModel, setDefaultModel] = useState('small.en')
-  const [multilingualModel, setMultilingualModel] = useState('small')
   const [keys, setKeys] = useState({})
   // null = unchanged; see KeyField.
   const [openaiKey, setOpenaiKey] = useState(null)
@@ -544,8 +536,6 @@ export default function Settings({ setGuard, updater }) {
         setCfg(payload.config)
         setInitial(payload.config)
         setChoices(payload.choices)
-        setDefaultModel(payload.defaultModel)
-        setMultilingualModel(payload.multilingualModel || 'small')
         setKeys(payload.keys || {})
         setOpenaiKey(null)
         setSttKey(null)
@@ -731,7 +721,7 @@ export default function Settings({ setGuard, updater }) {
             label="Transcribe with"
             hint={
               cloud
-                ? 'More accurate and frees ~690 MB of memory, but your audio is sent to ElevenLabs. Long dictations are sent in 20s slices while you talk.'
+                ? 'Your audio is sent to ElevenLabs. Long dictations are sent in 20s slices while you talk.'
                 : 'Runs on your CPU. Nothing you say leaves this machine.'
             }
           >
@@ -757,13 +747,9 @@ export default function Settings({ setGuard, updater }) {
 
           <Field
             label="I speak"
-            hint={
-              cfg.hinglish
-                ? 'Uses the multilingual model, so Hindi/Urdu words are heard rather than guessed. Output is English.'
-                : multilingual(cfg)
-                  ? 'Uses the multilingual model. Changing this restarts the daemon.'
-                  : 'English-only model: fastest and most accurate for pure English.'
-            }
+            hint={cloud ? 'Scribe transcribes your audio online' : cfg.hinglish
+              ? 'TinyASR writes Hindi in Devanagari and keeps English words in Latin script. Choose English below for translation with cleanup.'
+              : 'TinyASR streams on this computer. Changing the language restarts dictation.'}
           >
             <Select
               value={speakValue(cfg)}
@@ -784,9 +770,7 @@ export default function Settings({ setGuard, updater }) {
             hint={
               !cfg.output_language
                 ? 'Text comes out in the language you spoke'
-                : cfg.output_language === 'en' && multilingual(cfg) && !cloud
-                  ? 'Translated to English as it’s transcribed, no cleanup needed'
-                  : 'Translated by the cleanup pass, so it needs cleanup on and an OpenAI key'
+                : 'Translated by the cleanup pass, so it needs cleanup on and an OpenAI key'
             }
           >
             <Select
@@ -817,34 +801,6 @@ export default function Settings({ setGuard, updater }) {
             />
           </Field>
 
-          <Field
-            label="Local model"
-            hint={
-              cloud
-                ? 'Only used by the offline backend'
-                : 'Downloads on first use. Bigger is not better here.'
-            }
-          >
-            <Select
-              value={cfg.model_override || ''}
-              onChange={pick('model_override')}
-              options={[
-                {
-                  value: '',
-                  label: `${multilingual(cfg) ? multilingualModel : defaultModel} (recommended)`,
-                  hint: 'Picked for the language you set above',
-                },
-                ...opts(choices.model || []),
-              ]}
-            />
-          </Field>
-          <Field label="Compute type">
-            <Select
-              value={cfg.compute_type}
-              onChange={pick('compute_type')}
-              options={opts(choices.compute_type || [])}
-            />
-          </Field>
         </Card>
 
         {cloud && (
@@ -949,9 +905,7 @@ export default function Settings({ setGuard, updater }) {
         onOpenChange={setAsking}
         changes={
           dirty
-            ? describeChanges(initial, cfg, { openai: openaiKey, elevenlabs: sttKey }, {
-                recommended: multilingual(cfg) ? multilingualModel : defaultModel,
-              })
+            ? describeChanges(initial, cfg, { openai: openaiKey, elevenlabs: sttKey })
             : []
         }
         needsRestart={needsRestart}

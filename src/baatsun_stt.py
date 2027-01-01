@@ -102,7 +102,7 @@ def cost_of(seconds, keyterm_count=0):
 def parse_keyterms(vocabulary):
     """Turn the comma-separated vocabulary string into an API keyterms list.
 
-    The same string already feeds whisper's initial_prompt and the cleanup
+    The same string already feeds TinyASR context and the cleanup
     prompt, so the user maintains one list and each backend takes it in the
     shape it wants. Terms the endpoint would reject are dropped rather than
     truncated: half a product name biases the model toward the wrong thing.

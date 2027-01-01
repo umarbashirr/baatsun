@@ -8,8 +8,7 @@ with the same shapes and the same permissions. DEFAULT_CONFIG below and DEFAULTS
 there are the same dictionary, and when one changes so must the other.
 
 Settings changed in that window are written here; baatsun.py reads them at
-startup. An env var of the same name (BAATSUN_MODEL, BAATSUN_COMPUTE_TYPE,
-BAATSUN_STT_BACKEND) still overrides the config file, for anyone who prefers to
+startup. An environment variable (BAATSUN_STT_BACKEND) still overrides the config file, for anyone who prefers to
 pin it in systemd/baatsun.service instead of using the Settings page.
 """
 import json
@@ -19,21 +18,6 @@ CONFIG_DIR = os.path.expanduser("~/.config/baatsun")
 CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
 API_KEY_PATH = os.path.join(CONFIG_DIR, "openai.key")
 STT_KEY_PATH = os.path.join(CONFIG_DIR, "elevenlabs.key")
-
-# whisper small.en, chosen by measurement rather than by size. On this repo's
-# test clips it is the smallest model that gets every word right and emits real
-# sentence punctuation; base.en (the pre-Hinglish default) drops and substitutes
-# words, and distil-small.en swallowed a whole clause. Going bigger buys little:
-# distil-large-v3.5 is marginally more accurate but ~3x slower per dictation,
-# and whisper's encoder always runs on a padded 30s window, so that cost lands
-# on every utterance no matter how short. faster-whisper knows this name and
-# downloads it itself on first use (~250 MB).
-DEFAULT_MODEL = "small.en"
-# Used instead when "hinglish" is on. The .en models only know English, so a
-# Hindi or Urdu word arrives as a wrong English one ("hamare" as "Hummer") and
-# nothing downstream can recover what was said. The multilingual model of the
-# same size hears both, and with language pinned to English it writes English.
-DEFAULT_MULTILINGUAL_MODEL = "small"
 
 # Transcripts are cleaned up by OpenAI when the focused window looks like prose
 # (a browser on LinkedIn/X, a chat app) rather than a developer context. Only
@@ -49,15 +33,7 @@ CLEANUP_REASONING_CHOICES = ["none", "low", "medium", "high"]
 DEFAULT_CLEANUP_REASONING = "low"
 CLEANUP_SCOPE_CHOICES = ["prose", "all"]
 
-# Where transcription happens. "local" is faster-whisper on this CPU and is the
-# default, because it is the only one of the two that keeps the promise on the
-# tin: with it, no audio ever leaves the machine.
-#
-# "elevenlabs" sends the wav to Scribe v2 instead. It measures ~2.2% WER against
-# small.en's ~6-9%, and not loading the local model frees about 570 MB of RSS —
-# but it needs a network round trip per dictation, costs about $0.27 an hour of
-# speech, and means your audio leaves this computer. That is a real trade, not
-# an upgrade, which is why it is opt-in and named plainly in Settings.
+# TinyASR runs offline. ElevenLabs sends audio to Scribe.
 STT_BACKEND_CHOICES = ["local", "elevenlabs"]
 # "grammar" and "natural" are both offered in Settings. Cleanup now uses one
 # editor prompt for either; the distinction is kept so existing configs load.
@@ -69,11 +45,6 @@ DEFAULT_CONFIG = {
     # name, and not something to greet anyone by if they'd rather it didn't.
     # Read only by the GUI; the daemon never looks at it.
     "display_name": "",
-    # Empty means DEFAULT_MODEL, which is what almost everyone wants. Set this
-    # to another faster-whisper model name ("distil-large-v3.5", "base.en"…), a
-    # HuggingFace CT2 repo id, or a local directory to use something else.
-    "model_override": "",
-    "compute_type": "int8",
     # "local" or "elevenlabs" — see STT_BACKEND_CHOICES. Local by default so an
     # upgrade never starts sending audio off the machine on its own.
     "stt_backend": "local",
@@ -98,26 +69,11 @@ DEFAULT_CONFIG = {
     # "prose" cleans only what the focused window says is prose; "all" cleans
     # everything, including what you dictate into a terminal or editor.
     "cleanup_scope": "prose",
-    # Comma-separated names whisper reliably mishears — your own name, the
-    # products you talk about, the tools you use. Fed to the decoder as an
-    # initial_prompt so they're transcribed correctly in the first place, and
-    # repeated to the cleanup model so it can fix any that still slip through.
-    # Correcting them at the decoder matters more: a proofreader asked to fix
-    # "Cloud Code" has to guess it was wrong, and mostly doesn't.
+    # Context for the recognizer and the cleanup pass.
     "vocabulary": "",
-    # The speaker mixes Hindi discourse words into English speech. The model is
-    # English-only, so those arrive garbled ("ki" as "K", "hamare" as "Hummer");
-    # this tells the cleanup pass to recognise and render them. Distinct from
-    # the Hinglish *transcription* this project used to ship: the audio is still
-    # decoded as English, and the output is still English, not romanized Hindi.
     "cleanup_strength": "grammar",
-    # You mix Hindi/Urdu into your English. Switches transcription to the
-    # multilingual model (needs a daemon restart) and tells the cleanup pass to
-    # render those words in English. Output is always English.
+    # TinyASR Hindi with inline English for mixed English and Hindi.
     "hinglish": False,
-    # Beam search width for the local model. 1 is greedy: fastest, and the
-    # source of most misheard words. 5 is whisper's own default and the
-    # accuracy it was measured at. Settings offers 1/3/5.
     "beam_size": 5,
     # "paste": clipboard + Ctrl+V, instant at any length and any script.
     # "type": ydotool key presses, slower but leaves the clipboard alone.
@@ -126,13 +82,8 @@ DEFAULT_CONFIG = {
     # applied where Enter starts a new line — never in a chat window, where it
     # would send the message in pieces.
     "line_breaks": True,
-    # The language you speak: "en", "hi", "ur", or "auto" to detect it each
-    # time. Anything but English switches to the multilingual model (needs a
-    # daemon restart), the same model the Hinglish setting uses.
     "spoken_language": "en",
-    # The language the text is typed in: "" for whatever you spoke, or "en",
-    # "hi", "ur". Speaking another language and typing English is done by the
-    # local model itself; any other translation needs the cleanup pass.
+    # Translation requires cleanup.
     "output_language": "",
     # Your own window rules: [{"match": "Company Mail", "surface": "email"}].
     # Checked before the built-in patterns in baatsun_context.
@@ -148,11 +99,6 @@ DEFAULT_CONFIG = {
 SPOKEN_LANGUAGE_CHOICES = ["en", "hi", "ur", "auto"]
 OUTPUT_LANGUAGE_CHOICES = ["", "en", "hi", "ur"]
 
-COMPUTE_TYPE_CHOICES = ["int8", "int8_float16", "float16", "float32"]
-# Offered in the Settings page beside DEFAULT_MODEL. Not exhaustive — anything
-# faster-whisper resolves still works if written into model_override by hand;
-# these are the ones worth clicking. Ordered by size.
-MODEL_CHOICES = ["base.en", "distil-small.en", "medium.en", "distil-large-v3.5"]
 ACTIVATION_CHOICES = ["hold", "toggle", "hybrid"]
 BEAM_SIZE_CHOICES = [1, 3, 5]
 INSERT_METHOD_CHOICES = ["paste", "type"]
@@ -160,26 +106,11 @@ INSERT_METHOD_CHOICES = ["paste", "type"]
 # keycodes by baatsun.py (which is the only side that has evdev installed).
 HOTKEY_CHOICES = ["ctrl+super", "ctrl+alt", "alt+super", "ctrl+shift"]
 
-# Baatsun dictates English. Pinning the language rather than letting whisper
-# detect it saves a detection pass on every recording and stops a mumbled first
-# word from sending the decode into another language.
-WHISPER_LANGUAGE = "en"
-
-
-def resolve_model(cfg):
-    """Return the model spec to load: the override if set, else the default
-    for the dictation language (English-only, or multilingual for Hinglish)."""
-    if cfg.get("model_override"):
-        return cfg["model_override"]
-    multilingual = cfg.get("hinglish") or (cfg.get("spoken_language") or "en") != "en"
-    return DEFAULT_MULTILINGUAL_MODEL if multilingual else DEFAULT_MODEL
-
-
 def resolve_spoken_language(cfg):
     """The language code to decode in, or None to let the model detect it."""
     lang = cfg.get("spoken_language") or "en"
     if lang not in SPOKEN_LANGUAGE_CHOICES:
-        return WHISPER_LANGUAGE
+        return "en"
     return None if lang == "auto" else lang
 
 
@@ -336,11 +267,6 @@ def _read_stored():
 def load_config():
     """Read the config file over the defaults, dropping keys we no longer use.
 
-    The drop matters on upgrade. Older configs carry "language",
-    "hinglish_model" and a "model" key from the versions that had an
-    English/Hinglish switch; honouring any of those would pin an upgraded
-    install to a model it no longer wants. Unknown keys go, so `model_override`
-    is only ever set by someone who meant to set it.
     """
     cfg = dict(DEFAULT_CONFIG)
     stored = _read_stored()

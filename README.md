@@ -16,7 +16,7 @@
 
 Free and open-source voice dictation for Linux: **hold Ctrl+Super (Windows
 key) anywhere**, speak, **release** — it transcribes locally
-(faster-whisper, CPU) and pastes the text into whatever window or input box
+(TinyASR, CPU) and pastes the text into whatever window or input box
 is focused.
 Transcription runs fully offline by default; nothing you say ever leaves your
 machine unless you opt in — to the OpenAI cleanup pass, which sends the
@@ -36,12 +36,10 @@ curl -fsSL https://raw.githubusercontent.com/umarbashirr/baatsun/main/install.sh
   tells the two apart by how long you held the chord. Hold is the default:
   there's no mode to forget you're in.
 - **Offline transcription** — runs locally on CPU via
-  [faster-whisper](https://github.com/SYSTRAN/faster-whisper). Your audio is
+  [TinyASR](https://github.com/dkaraush/tinyasr). Your audio is
   never sent anywhere, and by default neither is the text.
 - **Or cloud transcription, if you'd rather** — an optional ElevenLabs Scribe v2
-  backend, off unless you turn it on. It is more accurate (~2.2% word error rate
-  against `small.en`'s ~6–9%) and skips loading the local model entirely, which
-  frees about 690 MB of RAM. In exchange it needs the network on every
+  backend, off unless you turn it on. It needs the network on every
   dictation, costs roughly $0.27 per hour of speech, and sends your audio to
   ElevenLabs. Your vocabulary list is passed along as keyterms, so the names it
   gets right locally it gets right there too.
@@ -65,13 +63,11 @@ curl -fsSL https://raw.githubusercontent.com/umarbashirr/baatsun/main/install.sh
   window the next transcript will land in), History (grouped by day,
   searchable, filterable), Costs (what ElevenLabs and OpenAI have billed,
   today/7 days/30 days/all, with the rates it used and what it could not
-  attribute), Words (the vocabulary whisper is biased toward),
+  attribute), Words (the vocabulary TinyASR is biased toward),
   and Settings. Plus a tray icon for live state at a glance.
-- **Accurate English** — whisper `small.en`, int8 on CPU: the smallest model
-  that gets every word right and punctuates properly, at ~1.6s per dictation.
-- **English or English + Hinglish** — pick in Settings. Hinglish switches to
-  the multilingual model so Hindi/Urdu words are heard rather than guessed;
-  the output is English either way.
+- **Live dictation** — watch the latest words update in Dictate while you
+  speak. Choose English or English + Hinglish in Settings. The latter uses
+  TinyASR’s Hindi mode with inline English for mixed speech.
 - **Optional cleanup pass** — a proofreader, not a rewriter: fixes punctuation,
   filler words, stutters and your own spoken corrections ("3, no, 4" → "4"),
   and keeps your wording, via OpenAI's
@@ -86,14 +82,13 @@ curl -fsSL https://raw.githubusercontent.com/umarbashirr/baatsun/main/install.sh
   paragraphs, while a short post stays the single line it was. It only ever changes
   the shape and the register — it never writes a greeting, a sign-off or a
   hashtag you didn't say.
-- **Configurable** — hotkey combo is adjustable from the Settings panel; the
-  model and compute type are tunable via config file or env var.
+- **Configurable** — choose your hotkey, speech language and accuracy in Settings.
 
 ## Requirements
 
 - Linux with [PipeWire](https://pipewire.org/) for audio capture (default on
   most modern distros, including Ubuntu 22.10+).
-- Python 3.12+ (the packaged `numpy` pin has no wheels for earlier versions).
+- Python 3.12+ and, for source builds, Git and a modern stable Rust toolchain (edition 2024).
 - [`ydotool`](https://github.com/ouija/ydotool) for typing into the focused
   window (works under both X11 and Wayland).
 - Node.js 20+ and npm, to build the app window (Electron + React).
@@ -120,7 +115,8 @@ src/baatsun.py (background daemon, systemd --user service)
    │
    ├─ reads /dev/input/eventN directly (evdev) for every keyboard device
    │      Ctrl+Super pressed  → pw-record starts capturing audio
-   │      Ctrl+Super released → stop capture → faster-whisper transcribe
+   │      while held → TinyASR session → partial events to Dictate
+   │      Ctrl+Super released → drain PCM → finalize session
    │                            → paste (or ydotool type) → append to transcript history
    │
    └─ unix socket at /run/user/$UID/baatsun.sock, multiple commands:
@@ -154,18 +150,11 @@ src/baatsun.py (background daemon, systemd --user service)
                      happen rather than working it out a second time
 
 src/baatsun_config.py (stdlib only — shared by the daemon and the tray)
-   Reads/writes ~/.config/baatsun/config.json: model override, compute type,
-   hotkey combo. baatsun.py reads it at startup (env vars still override, for
-   anyone pinning values in systemd/baatsun.service); the app window's Settings
-   page writes the hotkey and restarts the daemon to apply, preserving the
-   model/compute-type keys it doesn't expose. resolve_model() returns the
-   override if one is set and DEFAULT_MODEL otherwise; either way it's a name
-   faster-whisper resolves and downloads itself, so this module stays
-   stdlib-only and any interpreter here can import it.
-   The app window does not import it — electron/src/main/store.js mirrors it. load_config()
-   drops keys that aren't in DEFAULT_CONFIG, which is what retires the
-   `language`/`hinglish_model`/`model` keys from the versions that had a
-   Hinglish mode, instead of letting an old one quietly pin the model.
+   Reads ~/.config/baatsun/config.json. The Electron store mirrors the defaults.
+
+src/baatsun_tinyasr.py
+   Loads the packaged native library and weights, streams 16 kHz mono PCM
+   from the growing WAV and reconciles tentative words with final commits.
 
 src/baatsun_context.py (stdlib only)
    Maps the focused window (class + title, reported by the GNOME extension) to
@@ -311,8 +300,7 @@ ydotool udev rule, adds you to the `input` group, and **enables and starts the
 2. Open **Baatsun** from your app launcher, pick your language in Settings,
    and hold **Ctrl+Super** anywhere to dictate.
 
-The first start downloads the speech model (~250 MB); `journalctl --user -u
-baatsun -f` shows `model loaded` when it's ready.
+The package includes TinyASR and its models. Check startup with `journalctl --user -u baatsun -f`.
 
 Options go after `bash -s --`:
 
@@ -345,6 +333,7 @@ sudo apt install -y python3-venv python3-pip python3-dev ydotool wl-clipboard
 
 python3 -m venv venv
 venv/bin/pip install -r packaging/requirements.txt
+packaging/build-tinyasr.sh
 
 mkdir -p ~/.local/bin
 ln -sf "$(pwd)"/bin/baatsun-{gui,tray,toggle,pill} ~/.local/bin/
@@ -402,10 +391,7 @@ systemctl --user status baatsun.service
 journalctl --user -u baatsun.service -f
 ```
 
-The first startup downloads the dictation model (~250 MB, cached under
-`~/.cache/huggingface` afterwards) and the hotkey won't respond until that
-lands — watch the log for `model loaded`. Later starts take a couple of
-seconds.
+Look for `model loaded` before pressing the hotkey.
 
 No keyboard shortcut needs to be registered anywhere — the daemon watches
 the keyboard directly.
@@ -487,7 +473,7 @@ desktop notification saying why, instead of nothing happening.
 | **Snippets** | Save text on the Words page under a trigger ("my signature"). Saying the trigger on its own, or "insert" and the trigger, types it exactly. | no |
 | **Corrections** | "Heard X, meant Y" pairs, from the Words page or by selecting words in History and pressing **Fix**. Applied to every transcript before anything else, even with cleanup off. | no |
 | **Notes** | **Take notes** on the Dictate page records a long ramble and turns it into a summary, key points, decisions and action items. Saved to History, and typed into the focused window unless that's Baatsun. Without a key you get the plain transcript. | to organise |
-| **Languages** | Settings → *I speak* (English, Hinglish, Hindi, Urdu, detect) and *Type in* (same, English, Hindi, Urdu). Speaking Hindi/Urdu and typing English is done by the local model itself; other translations go through cleanup. | for most translations |
+| **Languages** | Settings → *I speak* (English, Hinglish, Hindi, Urdu, detect) and *Type in* (same, English, Hindi, Urdu). Translation requires cleanup. | for translations |
 | **Apps** | The Apps page lists recent windows and how each is treated. Change one and it becomes a rule, checked before anything built in. | no |
 
 `baatsun-toggle` also exists as a manual/scriptable alternative (sends a
@@ -519,7 +505,7 @@ Two things to know before leaving `hold`:
   pill — if it's open with bars jumping in it, you're still recording.
 - **There's a 15-minute cap**, after which the recording stops and transcribes
   itself. It exists so a start you didn't notice can't fill `/tmp` overnight
-  and then hand whisper an eight-hour file. No real dictation should reach it.
+  and then hand TinyASR an eight-hour file. No real dictation should reach it.
 
 ### The pill
 
@@ -617,61 +603,17 @@ untouched.
 
 ### The model
 
-Baatsun dictates English with whisper `small.en`, picked by measuring the
-alternatives on this machine rather than by reaching for the biggest one.
-Whisper's encoder always runs on a padded 30-second window, so latency is set
-by model size and lands on *every* dictation however short it was:
+The local backend uses [TinyASR](https://github.com/dkaraush/tinyasr)
+under Apache 2.0. The build fetches a pinned upstream revision, compiles its
+C API and bundles English, Hindi/Marathi/Urdu, Silero VAD and TinyLID.
+Source installs should rerun `packaging/build-tinyasr.sh` after a revision
+change. Old `model_override` and `compute_type` values are ignored.
 
-| model | latency | on a clean 11s test clip |
-|---|---|---|
-| Hinglish-Swift (the old default) | 0.67s | substitutes a word, no punctuation |
-| `base.en` | 0.75s | substitutes two words |
-| **`small.en`** | **1.64s** | **every word right, punctuated** |
-| `distil-small.en` | 1.51s | dropped an entire clause — avoid |
-| `distil-medium.en` | 3.94s | correct |
-| `distil-large-v3.5` | 5.12s | exact, best punctuation |
-
-`small.en` is the first rung that gets the words right, and going further up
-costs 3-6x the latency for a marginal gain. `distil-large-v3.5` is the sensible
-`model_override` if you want the best available and don't mind the wait.
-
-faster-whisper knows the name and downloads it on first use (~250 MB) into
-`~/.cache/huggingface`. The hotkey won't respond until that lands — watch
-`journalctl --user -u baatsun.service -f`, which prints `model loaded` when the
-daemon is ready. Later starts load from that cache in about a second.
-
-Whisper is decoded with the language pinned to `en` rather than auto-detected,
-which skips a detection pass on every recording and stops a mumbled first word
-from sending the decode off into another language.
-
-### Model override and compute type — config file or env var
-
-Neither is exposed in the Settings panel; the defaults suit most machines, and
-the wrong compute type mostly just makes transcription slower. Change them if
-you need to:
-
-- **model_override** — empty by default, meaning `small.en` above. Set it to
-  another faster-whisper model name, a HuggingFace CT2 repo id, or a local
-  directory. `distil-large-v3.5` (~1.4 GB) is the step up; `base.en` (~150 MB)
-  the step down. See the latency table above before choosing.
-- **compute_type** — `int8` (default, fastest on CPU) / `int8_float16` /
-  `float16` / `float32`.
-
-Either edit `~/.config/baatsun/config.json` directly and restart the daemon
-(`systemctl --user restart baatsun.service`), or set the `BAATSUN_MODEL` and
-`BAATSUN_COMPUTE_TYPE` env vars, which override the config file. Set those by
-editing `systemd/baatsun.service` before step 3 if you built from source, or
-with `systemctl --user edit baatsun.service` (adds a drop-in override, so it
-survives package upgrades) if you used the `.deb`.
-
-Whichever model you name, faster-whisper downloads it on the next daemon start
-and caches it under `~/.cache/huggingface`.
-
-Upgrading from a version that had the English/Hinglish switch: the old
-`language`, `model` and `hinglish_model` keys in your config are ignored and
-dropped the next time settings are saved. Nothing to do by hand. The retired
-Hinglish model in `~/.cache/baatsun/models/` is no longer used and can be
-deleted.
+In **Settings → I speak**, English uses `en`, English + Hinglish uses
+`hi` (Hindi in Devanagari with inline English), Hindi uses `hi-Deva`, and Urdu uses `ur`. Mixed speech
+accuracy can vary. Detect each time selects from English, Hindi and Urdu.
+For translation, choose a target under **Type in** and enable OpenAI cleanup
+for the destination app. Local recognition alone does not translate.
 
 ### Cleanup with OpenAI — Settings panel
 
@@ -837,9 +779,7 @@ before trusting it with anything sensitive.
   Watch `journalctl --user -u baatsun.service -f` for `elevenlabs chunk N sent`.
 - **Transcription is slower than you'd like** — first check **Insert text by**
   is *Paste* (typing key by key is slow on long text). Then set **Accuracy** to
-  *Balanced* or *Fastest*, or `model_override` to `base.en` (see
-  [Configuration](#configuration)); it's about 2x quicker than `small.en` but
-  does substitute words. With cleanup on, its OpenAI round trip adds about two
+  *Balanced* or *Fastest*. With cleanup on, the OpenAI round trip adds about two
   to three seconds per dictation at the default *Low* reasoning; set
   **Reasoning** to *None* in Settings for the quickest.
 - **Text never appears, log says `could not insert the transcript`** — with
@@ -854,16 +794,9 @@ before trusting it with anything sensitive.
 - **The app window doesn't open from the launcher** — on a source install, run
   `./install-local.sh` again: it rewrites the launcher entry with an absolute
   path. A failed start now shows a desktop notification with the reason.
-- **Nothing happens on a fresh install** — the first run downloads the ~250 MB
-  model and the hotkey stays unresponsive until it lands. Check
-  `journalctl --user -u baatsun.service -f`; you should see `model loaded` once
-  it's ready.
-- **Daemon won't start, log says it couldn't download the model** — fix the
-  network and `systemctl --user restart baatsun.service`. If a previous attempt
-  left a partial download behind, delete
-  `~/.cache/huggingface/hub/models--Systran--faster-whisper-small.en` to
-  retry from scratch. To run fully offline, set `model_override` to a local
-  model directory.
+- **Daemon fails to load TinyASR** — check `journalctl --user -u baatsun.service`.
+  From a checkout, run `packaging/build-tinyasr.sh` and restart the service.
+  For packaged installs, reinstall the package to restore missing files.
 - **`apt install` fails building `evdev` / `Python.h: No such file or directory`**
   — the daemon's virtualenv compiles `evdev` from source (PyPI has no Linux
   wheel). Install headers and finish configuring the package:
@@ -884,12 +817,7 @@ before trusting it with anything sensitive.
   (`baatsun_config.HOTKEY_CHOICES`) rather than an arbitrary key — capturing
   an arbitrary combo would need a "press your new hotkey" flow in the app
   window that doesn't exist yet.
-- Output is English only. Settings offers English and English + Hinglish; any
-  other spoken language means pointing `model_override` at a multilingual model
-  and changing `WHISPER_LANGUAGE` in `src/baatsun_config.py`.
-- Accuracy is bought with CPU. `small.en` is ~2.4x slower per dictation than
-  the whisper-base-sized model this used to ship — `model_override` is the way
-  back down if that matters more than word accuracy.
+- Live text can change before release. Only the final result is inserted.
 
 ## Contributing
 

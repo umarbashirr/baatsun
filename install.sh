@@ -235,8 +235,7 @@ if [ "$NEEDS_RELOGIN" -eq 1 ]; then
     STEP=$((STEP + 1))
 fi
 if [ "$STARTED" -eq 1 ]; then
-    echo "  $STEP. The service is running. The first start downloads the speech model"
-    echo "     (~250 MB); watch for \"model loaded\" with:"
+    echo "  $STEP. The service is running. Check the TinyASR startup log with:"
     echo "       journalctl --user -u baatsun -f"
 else
     echo "  $STEP. Start the service:  systemctl --user enable --now baatsun"

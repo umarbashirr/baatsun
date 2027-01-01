@@ -188,8 +188,6 @@ handle('daemon:retype', (id) => daemon.retype(id))
 handle('config:load', () => ({
   config: store.loadConfig(),
   choices: store.CHOICES,
-  defaultModel: store.DEFAULT_MODEL,
-  multilingualModel: store.DEFAULT_MULTILINGUAL_MODEL,
   keys: { openai: store.openaiKeyStatus(), elevenlabs: store.sttKeyStatus() },
   configPath: store.CONFIG_PATH,
 }))

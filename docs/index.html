@@ -79,7 +79,7 @@
                 <li class="beat" data-beat="2">
                   <p class="beat-n">Step 3 of 4</p>
                   <h3>Let go</h3>
-                  <p>Whisper transcribes on your CPU in about 1.6 seconds. With cleanup on, fillers and stutters go and your wording stays.</p>
+                  <p>TinyASR transcribes on your CPU while you speak. With cleanup on, fillers and stutters go and your wording stays.</p>
                 </li>
                 <li class="beat" data-beat="3">
                   <p class="beat-n">Step 4 of 4</p>
@@ -143,7 +143,7 @@
       <div class="wrap">
         <div class="sec-head">
           <h2 class="sec-title" id="race-title">Say it in a third of the time it takes to type it</h2>
-          <p class="sec-lede">The same 50 words, typed at 40 words a minute and spoken at 150 (the rates Baatsun’s own Home page uses), plus 1.6 seconds to transcribe. Played six times faster than real life.</p>
+          <p class="sec-lede">The same 50 words, typed at 40 words a minute and spoken at 150 (the rates Baatsun’s own Home page uses), with an illustrative 1.6 seconds to finish. Played six times faster than real life.</p>
         </div>
         <div class="lanes">
           <div class="lane lane-speak" id="lane-speak">
@@ -194,7 +194,7 @@
               <div class="pipe">
                 <span class="node" data-node="audio">Your voice</span>
                 <i class="link"></i>
-                <span class="node" data-node="text">Whisper on your CPU</span>
+                <span class="node" data-node="text">TinyASR on your CPU</span>
                 <i class="link"></i>
                 <span class="node">Your window</span>
               </div>
@@ -229,7 +229,7 @@
           </article>
           <article class="tile tile-wide">
             <h3>It learns your words</h3>
-            <p>Add names and jargon to your vocabulary and whisper listens for them. Teach it what it keeps mishearing, and save snippets you can say by name, like “my signature”.</p>
+            <p>Add names and jargon to your vocabulary and TinyASR listens for them. Teach it what it keeps mishearing, and save snippets you can say by name, like “my signature”.</p>
             <ul class="chips chips-vocab" aria-label="Example vocabulary">
               <li>PipeWire</li><li>Kubernetes</li><li>Priya</li><li>Postgres</li><li>systemd</li><li>Wayland</li>
             </ul>
@@ -289,7 +289,7 @@
           <ol class="steps">
             <li><p>Run it as yourself, not with <code>sudo</code>. It downloads the latest release, checks its SHA-256, installs it with <code>apt</code>, and starts the service.</p></li>
             <li><p>If it asks, log out and back in once so your new <code>input</code> group membership takes effect.</p></li>
-            <li><p>Open Baatsun from your launcher and hold <kbd>Ctrl</kbd>+<kbd>Super</kbd>. The first start downloads the speech model, about 250&nbsp;MB.</p></li>
+            <li><p>Open Baatsun from your launcher and hold <kbd>Ctrl</kbd>+<kbd>Super</kbd>. The speech models are included.</p></li>
           </ol>
           <p class="needs">You need Linux with PipeWire, Python 3.12 or newer, and an x86-64 machine for the package. The pill needs GNOME or a Wayland compositor with layer-shell support. Anything else can <a href="https://github.com/umarbashirr/baatsun#build-from-source">build from source</a>.</p>
         </div>

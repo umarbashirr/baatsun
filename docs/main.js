@@ -79,7 +79,7 @@ let lastBeat = -1
 let lastApp = -1
 
 // The ribbon: what you say streams along a curve into the pill, which is
-// listening. Nothing is typed yet; whisper transcribes after you let go.
+// listening. Nothing is typed yet; TinyASR finalizes when you let go.
 const ribbon = document.getElementById('ribbon')
 const ribbonPath = document.getElementById('ribbon-path')
 const ribbonText = document.getElementById('ribbon-text')
@@ -164,7 +164,7 @@ function updateStory() {
 
 // ─────────────────────────── Speaking vs typing ───────────────────────────
 // The rates are the ones Baatsun's own Home page uses for "time saved":
-// 40 wpm typed, 150 wpm spoken. Plus the ~1.6 s small.en takes to transcribe.
+// 40 wpm typed, 150 wpm spoken. The finalization delay is illustrative.
 const RACE_TEXT =
   'Quick update on the release. The reconnect fix is merged, the flaky tests are gone, and the build is green again. I still need a review on the migration before Friday, so if you have twenty minutes tomorrow morning, please take a look and leave comments on the pull request.'
 const RACE_WORDS = RACE_TEXT.split(' ').length

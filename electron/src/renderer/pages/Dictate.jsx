@@ -182,7 +182,7 @@ export default function Dictate({ daemon }) {
         <h2 className="mt-6 font-serif text-[34px] leading-tight text-ink">
           {copy.title}
         </h2>
-        <p className="mt-1.5 text-center text-[14.5px] text-muted">{copy.body}</p>
+        <p className="mt-1.5 text-center text-[14.5px] text-muted">{daemon.state.partial?.slice(-320) || copy.body}</p>
 
         {reason && (
           <p className="mt-3 text-[13.5px] text-faint">{reason}</p>

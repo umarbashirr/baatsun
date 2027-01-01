@@ -9,7 +9,7 @@ Maintainer: Umar Bashir Rather <mail.umarbashir@gmail.com>
 Homepage: https://github.com/umarbashirr/baatsun
 Description: Offline push-to-talk voice dictation daemon
  Baatsun is a voice dictation tool for Linux: hold Ctrl+Super anywhere,
- speak, release, and the transcribed text (via faster-whisper, fully
+ speak, release, and the transcribed text (via TinyASR, fully
  offline) is pasted into whatever window has focus. Reads
  the keyboard directly below the compositor, so no shortcut needs to be
  registered anywhere and it works the same way on any desktop

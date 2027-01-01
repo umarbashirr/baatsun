@@ -3,8 +3,8 @@
 
 Listens on a unix socket for a "toggle" command (sent by bin/baatsun-toggle,
 which is bound to a GNOME keyboard shortcut). First toggle starts recording
-audio via pw-record; second toggle stops it, transcribes with a local
-faster-whisper model, and types the result into the focused window via
+audio via pw-record. While recording, the daemon streams audio to the
+TinyASR model. The second toggle finalizes and inserts the result via
 ydotool.
 """
 import array
@@ -28,42 +28,28 @@ import baatsun_cleanup
 import baatsun_context
 import baatsun_insert
 import baatsun_stt
+import baatsun_tinyasr
 import baatsun_voice
 from baatsun_config import (
     ACTIVATION_CHOICES,
     CONFIG_PATH,
     DEFAULT_CLEANUP_MODEL,
     DEFAULT_CLEANUP_REASONING,
-    WHISPER_LANGUAGE,
     cleanup_ready,
     load_api_key,
     load_config,
     load_stt_api_key,
     resolve_beam_size,
-    resolve_model,
     resolve_spoken_language,
     resolve_stt_backend,
 )
 
 config = load_config()
 
-MODEL_SIZE = os.environ.get("BAATSUN_MODEL") or resolve_model(config)
-COMPUTE_TYPE = os.environ.get("BAATSUN_COMPUTE_TYPE") or config["compute_type"]
-# Resolved once, because it decides whether the local model is loaded at all —
-# and loading it is what costs the ~570 MB the remote backend exists to avoid.
-# The Settings panel restarts the daemon when this changes, the same way it
-# does for the model.
 STT_BACKEND = os.environ.get("BAATSUN_STT_BACKEND") or resolve_stt_backend(config)
-# Read once: the model is loaded for it (see resolve_model).
-HINGLISH = bool(config.get("hinglish"))
-# Pinned to English even for Hinglish — see baatsun_stt.transcribe: unpinned,
-# Scribe writes the Hindi parts in Devanagari, and the output here is English.
-SCRIBE_LANGUAGE = WHISPER_LANGUAGE
-# The language you speak, read once like the model it decides. None means
-# detect it on each dictation. Hinglish still decodes as English (see above).
-SPOKEN_LANGUAGE = resolve_spoken_language(config)
-if SPOKEN_LANGUAGE != WHISPER_LANGUAGE:
-    SCRIBE_LANGUAGE = SPOKEN_LANGUAGE
+SCRIBE_LANGUAGE = resolve_spoken_language(config)
+LOCAL_LANGUAGE = ("hi" if config.get("hinglish") else
+                  "hi-Deva" if SCRIBE_LANGUAGE == "hi" else SCRIBE_LANGUAGE)
 # Same path every other component uses: $XDG_RUNTIME_DIR, which systemd sets
 # to /run/user/$UID for a user service.
 SOCKET_PATH = os.path.join(
@@ -116,7 +102,7 @@ HISTORY_LIMIT = 500
 
 # Backstop for toggle mode, where nothing structurally ends a recording the way
 # releasing the key does. Without it, a start you didn't notice runs until you
-# do — filling /tmp at ~2 MB a minute and then handing whisper an hour of audio
+# do — filling /tmp at ~2 MB a minute and then handing TinyASR an hour of audio
 # to chew through. Well past any real dictation, so it only ever catches
 # mistakes.
 MAX_RECORDING_SECONDS = 15 * 60
@@ -132,8 +118,7 @@ state = {
     # transcribing are separate phases now (see finish_recording), so
     # "not recording" no longer means "ready to record".
     "finishing": False,
-    # ElevenLabs live slicer, if this recording is being chopped into 20s
-    # Scribe calls while the mic is still open. None for the local backend.
+    # One streaming worker per recording, owned by the finish thread after stop.
     "capture": None,
     "mode": DICTATE,
     # Where the text will land, as the recording started, for the pill.
@@ -755,7 +740,11 @@ def start_recording(mode=DICTATE):
         # Scribe now, so a 5–10 minute brainstorm is not one 30s timeout of
         # a 19 MB upload after you let go.
         capture = LiveScribe(wav_path)
-        capture.start()
+    else:
+        cfg = load_config()
+        capture = baatsun_tinyasr.LiveCapture(
+            model, wav_path, resolve_beam_size(cfg), cfg.get("vocabulary"),
+            lambda text: broadcast({"type": "partial", "text": text}))
     state["capture"] = capture
     timer = threading.Timer(MAX_RECORDING_SECONDS, on_recording_timeout, args=(wav_path,))
     timer.daemon = True
@@ -763,6 +752,7 @@ def start_recording(mode=DICTATE):
     timer.start()
     state["surface"] = focus_surface()
     broadcast_state("listening", mode=mode, surface=state["surface"])
+    capture.start()
     threading.Thread(target=watch_levels, args=(wav_path,), name="levels",
                      daemon=True).start()
     log(f"recording started ({mode}) -> {wav_path}")
@@ -831,14 +821,14 @@ def maybe_clean(text, app, title):
     # changes the shape and the register; the words stay the speaker's.
     surface = baatsun_context.surface(app, title)
     usage = {}
-    # Named apart from the module's global `model`, which is the whisper one.
+    # Named apart from the module's global `model`, which is the TinyASR one.
     cleanup_model = cfg.get("cleanup_model") or DEFAULT_CLEANUP_MODEL
     cleaned = baatsun_cleanup.clean(
         text, api_key, cleanup_model, log=log,
         vocabulary=cfg.get("vocabulary") or "",
         line_breaks=(cfg.get("line_breaks", True)
                      and baatsun_context.allows_line_breaks(app, title)),
-        hinglish=bool(cfg.get("hinglish")),
+        hinglish=bool(cfg.get("hinglish")) and STT_BACKEND == "elevenlabs",
         strength=cfg.get("cleanup_strength") or "grammar",
         usage=usage,
         surface=surface,
@@ -862,7 +852,7 @@ def stop_recording():
 
     Callers hold state_lock. Returns a (proc, wav_path, secs, capture, mode) tuple
     to pass to finish_recording, or None when there was nothing running.
-    capture is a LiveScribe for ElevenLabs, or None for the local backend.
+    capture is a LiveScribe or a local TinyASR session.
 
     This is deliberately only the cheap half. Everything slow — waiting on
     pw-record, the transcription itself, the cleanup request, typing the result
@@ -985,37 +975,7 @@ def _finish_recording(proc, wav_path, secs, capture, mode=DICTATE):
                 broadcast_state("idle", reason="failed")
                 return
         else:
-            # initial_prompt biases the decoder toward names it would otherwise
-            # mangle ("Claude" heard as "cloud"). Cheaper and far more reliable
-            # than asking the cleanup model to spot the mistake afterwards, and
-            # it works even with cleanup switched off.
-            #
-            # beam_size: greedy decoding (1) was the main source of misheard
-            # words; whisper's accuracy figures are all quoted at 5.
-            # vad_filter: skip the silence before, between and after speech.
-            # Less audio to decode (faster), and silence is where whisper
-            # hallucinates "Thank you." and repeated lines.
-            # condition_on_previous_text off: stops one misheard segment from
-            # steering every one after it, and the repetition loops that come
-            # with it.
-            # without_timestamps: we never use them, and predicting them costs
-            # decoder steps.
-            segments, _info = model.transcribe(
-                wav_path,
-                language=SPOKEN_LANGUAGE,
-                # Speaking another language and typing English is something
-                # whisper does itself, better than translating its transcript.
-                task="translate" if whisper_translates() else "transcribe",
-                beam_size=resolve_beam_size(load_config()),
-                initial_prompt=vocabulary or None,
-                vad_filter=True,
-                vad_parameters={"min_silence_duration_ms": 500, "speech_pad_ms": 300},
-                condition_on_previous_text=False,
-                without_timestamps=True,
-            )
-            text = "".join(seg.text for seg in segments).strip()
-            # Written rather than left out, so the cost report can tell a
-            # dictation that was free apart from one whose backend is unknown.
+            text = capture.collect()
             stt_usage = {"backend": "local", "cost": 0.0}
 
         if not text:
@@ -1072,22 +1032,8 @@ def _finish_recording(proc, wav_path, secs, capture, mode=DICTATE):
                 pass
 
 
-def whisper_translates():
-    """Whether the local model itself translates speech into English."""
-    out = load_config().get("output_language") or ""
-    return STT_BACKEND != "elevenlabs" and out == "en" and SPOKEN_LANGUAGE != "en"
-
-
 def output_language_for_cleanup():
-    """The language the cleanup pass should write in, or None.
-
-    None when no translation is wanted, or when whisper already produced the
-    English that was asked for.
-    """
-    out = load_config().get("output_language") or ""
-    if not out or whisper_translates():
-        return None
-    return out
+    return load_config().get("output_language") or None
 
 
 def is_self(app):
@@ -1936,47 +1882,15 @@ def main():
     log(f"loaded {len(history)} history entries from {HISTORY_PATH}")
 
     if STT_BACKEND == "elevenlabs":
-        # The import is inside the branch, not just the load: faster_whisper
-        # pulls in ctranslate2 and costs ~50 MB before a single weight is read,
-        # and the whole point of this backend is not to pay for a model it
-        # will never call.
         log("transcribing with ElevenLabs — the local model is not loaded")
         log(f"long dictations are sent in {baatsun_stt.CHUNK_SECONDS}s slices "
             "while you talk, so a 5–10 minute brainstorm is not one 30s timeout")
         log("your audio leaves this machine on every dictation; "
             f"switch 'stt_backend' in {CONFIG_PATH} back to 'local' to stop that")
     else:
-        from faster_whisper import WhisperModel
-
-        # faster-whisper fetches the model into ~/.cache/huggingface on first
-        # use; after that this is a local load.
-        # Every core but one (capped): ctranslate2's own default is 4 threads,
-        # which leaves most of a modern CPU idle while you wait.
-        threads = max(1, min(8, (os.cpu_count() or 4) - 1))
-        log(f"loading model {MODEL_SIZE} ({COMPUTE_TYPE}, cpu, {threads} threads"
-            f"{', Hinglish' if HINGLISH else ''})...")
-        try:
-            model = WhisperModel(MODEL_SIZE, device="cpu",
-                                 compute_type=COMPUTE_TYPE, cpu_threads=threads)
-        except Exception as exc:
-            # Starting anyway would leave a daemon whose hotkey silently does
-            # nothing. Exit instead, with the reason on one readable line above
-            # the traceback; systemd retries and gives up at its start limit.
-            log(f"could not load the dictation model {MODEL_SIZE}: {exc}")
-            log("dictation can't run without it — check your network and "
-                f"restart, or point 'model_override' in {CONFIG_PATH} at a "
-                "local model")
-            raise
+        log(f"loading TinyASR ({LOCAL_LANGUAGE or 'auto'})")
+        model = baatsun_tinyasr.Model(LOCAL_LANGUAGE)
         log("model loaded")
-        # Warm up once so the first real dictation doesn't also pay for
-        # ctranslate2's lazy initialisation.
-        try:
-            import numpy as np
-            list(model.transcribe(np.zeros(16000, dtype=np.float32),
-                                  language=WHISPER_LANGUAGE, beam_size=1,
-                                  without_timestamps=True)[0])
-        except Exception as exc:  # noqa: BLE001 — warm-up is best effort
-            log(f"warm-up skipped: {exc}")
 
     start_hotkey_listener()
 

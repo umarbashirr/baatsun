@@ -33,7 +33,7 @@ _SNIPPET_VERBS = ("insert", "paste", "type", "add", "put")
 def normalise(text):
     """Lowercase words only, for matching spoken phrases.
 
-    Whisper punctuates and capitalises unpredictably ("Scratch that." vs
+    TinyASR punctuates and capitalises unpredictably ("Scratch that." vs
     "scratch that"), so matching is done on bare words.
     """
     return " ".join(re.findall(r"[\w']+", (text or "").lower()))

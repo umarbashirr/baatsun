@@ -18,7 +18,7 @@ jobs:
       # electron to ship it), and node_modules is not in git.
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: electron/package-lock.json
 
@@ -31,7 +31,9 @@ jobs:
           [ -x node_modules/electron/dist/electron ] || node node_modules/electron/install.js
 
       - name: Check the Python sources compile
-        run: python3 -m py_compile src/*.py
+        run: |
+          python3 -m py_compile src/*.py
+          PYTHONPATH=src python3 -m unittest discover -s tests
 
       - name: Build .deb
         run: |

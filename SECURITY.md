@@ -43,7 +43,7 @@ Examples of what we'd treat as a vulnerability:
   transcript.
 
 Not in scope: anything that needs an attacker who can already run code as
-your user, or bugs in upstream projects (faster-whisper, Electron, ydotool).
+your user, or bugs in upstream projects (TinyASR, Electron, ydotool).
 Please report those upstream, though we're glad to hear about them too.
 
 ## What the daemon can access

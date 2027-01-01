@@ -57,6 +57,9 @@ export function useDaemon() {
 
     const offEvent = api.onEvent((event) => {
       switch (event.type) {
+        case 'partial':
+          setState((s) => s.state === 'listening' ? { ...s, partial: event.text } : s)
+          break
         case 'state':
           setState(event)
           break

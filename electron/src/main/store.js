@@ -23,8 +23,6 @@ const HISTORY_PATH = path.join(os.homedir(), '.local', 'share', 'baatsun', 'hist
 
 const DEFAULTS = {
   display_name: '',
-  model_override: '',
-  compute_type: 'int8',
   stt_backend: 'local',
   hotkey: 'ctrl+super',
   activation: 'hold',
@@ -47,8 +45,6 @@ const DEFAULTS = {
 
 const CHOICES = {
   stt_backend: ['local', 'elevenlabs'],
-  compute_type: ['int8', 'int8_float16', 'float16', 'float32'],
-  model: ['base.en', 'distil-small.en', 'medium.en', 'distil-large-v3.5'],
   activation: ['hold', 'toggle', 'hybrid'],
   hotkey: ['ctrl+super', 'ctrl+alt', 'alt+super', 'ctrl+shift'],
   cleanup_scope: ['prose', 'all'],
@@ -63,9 +59,6 @@ const CHOICES = {
   surface: ['email', 'chat', 'post', 'social', 'docs', 'code'],
 }
 
-const DEFAULT_MODEL = 'small.en'
-// DEFAULT_MULTILINGUAL_MODEL in baatsun_config.py: used when hinglish is on.
-const DEFAULT_MULTILINGUAL_MODEL = 'small'
 
 function loadConfig() {
   const cfg = { ...DEFAULTS }
@@ -157,8 +150,6 @@ module.exports = {
   HISTORY_PATH,
   DEFAULTS,
   CHOICES,
-  DEFAULT_MODEL,
-  DEFAULT_MULTILINGUAL_MODEL,
   loadConfig,
   saveConfig,
   loadHistoryFromDisk,

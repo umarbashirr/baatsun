@@ -7,7 +7,7 @@ Exec=baatsun-gui
 Icon=baatsun
 Terminal=false
 Categories=Utility;AudioVideo;
-Keywords=baatsun;dictation;transcription;voice;whisper;speech;settings;openai;elevenlabs;api;
+Keywords=baatsun;dictation;transcription;voice;tinyasr;speech;settings;openai;elevenlabs;api;
 StartupNotify=true
 # Matches --class on XWayland and app.setName()/setDesktopName() on Wayland;
 # without it the window docks as a generic "Electron" with the wrong icon.

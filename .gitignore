@@ -7,3 +7,4 @@ packaging/dist/
 # and by packaging/build-deb.sh.
 electron/node_modules/
 electron/dist/
+/tinyasr/
